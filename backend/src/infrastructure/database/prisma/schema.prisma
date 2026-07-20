@@ -1,0 +1,159 @@
+// Prisma Schema for RBAC Employee Management System
+// PostgreSQL Database with comprehensive role-based access control
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// AUTHENTICATION & USER MANAGEMENT
+// ============================================================================
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  password      String
+  firstName     String
+  lastName      String
+  isActive      Boolean   @default(true)
+  emailVerified Boolean   @default(false)
+  lastLogin     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  employee      Employee?
+  refreshTokens RefreshToken[]
+  auditLogs     AuditLog[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@map("refresh_tokens")
+}
+
+// ============================================================================
+// ROLE & PERMISSION MANAGEMENT
+// ============================================================================
+
+model Role {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  level       Int      @default(0) // Hierarchy level: 4=Super Admin, 3=Admin, 2=Manager, 1=Employee
+  isSystem    Boolean  @default(false) // System roles cannot be deleted
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  permissions Permission[]
+  employees   Employee[]
+
+  @@index([name])
+  @@index([level])
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  resource    String // e.g., "employees", "roles", "permissions"
+  action      String // e.g., "create", "read", "update", "delete", "export"
+  description String?
+  createdAt   DateTime @default(now())
+
+  // Relations
+  roles Role[]
+
+  @@unique([resource, action])
+  @@index([resource, action])
+  @@map("permissions")
+}
+
+// ============================================================================
+// EMPLOYEE MANAGEMENT
+// ============================================================================
+
+model Employee {
+  id           String          @id @default(uuid())
+  userId       String          @unique
+  employeeCode String          @unique
+  department   String
+  position     String
+  phoneNumber  String?
+  dateOfBirth  DateTime?
+  joinDate     DateTime
+  address      String?
+  city         String?
+  country      String?
+  postalCode   String?
+  profilePhoto String?
+  salary       Decimal?        @db.Decimal(10, 2)
+  managerId    String?
+  roleId       String?
+  status       EmployeeStatus  @default(ACTIVE)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  // Relations
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         Role?     @relation(fields: [roleId], references: [id])
+  manager      Employee? @relation("EmployeeManager", fields: [managerId], references: [id])
+  subordinates Employee[] @relation("EmployeeManager")
+
+  @@index([employeeCode])
+  @@index([department])
+  @@index([status])
+  @@index([managerId])
+  @@index([roleId])
+  @@map("employees")
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  INACTIVE
+  ON_LEAVE
+  TERMINATED
+}
+
+// ============================================================================
+// AUDIT & LOGGING
+// ============================================================================
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String
+  action     String // e.g., "CREATE_EMPLOYEE", "UPDATE_ROLE", "DELETE_PERMISSION"
+  resource   String // e.g., "employee", "role", "permission"
+  resourceId String?
+  ipAddress  String?
+  userAgent  String?
+  changes    Json? // Store before/after values for updates
+  createdAt  DateTime @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([resource])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
